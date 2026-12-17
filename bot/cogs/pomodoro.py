@@ -94,7 +94,10 @@ class Pomodoro(commands.Cog):
             return
 
         # En serveur, verifier que le bot peut ecrire ici avant de lancer 25+ minutes de session.
-        if interaction.guild is not None and isinstance(channel, discord.abc.GuildChannel):
+        # discord.Thread n'herite pas de abc.GuildChannel : on le teste a part.
+        if interaction.guild is not None and isinstance(
+            channel, (discord.abc.GuildChannel, discord.Thread)
+        ):
             perms = channel.permissions_for(interaction.guild.me)
             if isinstance(channel, discord.Thread):
                 can_send = perms.send_messages_in_threads
