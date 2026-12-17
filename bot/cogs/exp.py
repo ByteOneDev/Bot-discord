@@ -30,9 +30,16 @@ ACTIVITIES: dict[str, int] = {
 
 def is_admin(bot: commands.Bot, user: discord.abc.User) -> bool:
     """Admin declare dans ADMIN_IDS, ou administrateur du serveur."""
-    if user.id in getattr(bot, "config").admin_ids:
+    if user.id in bot.config.admin_ids:
         return True
     return isinstance(user, discord.Member) and user.guild_permissions.administrator
+
+
+async def deny(interaction: discord.Interaction) -> None:
+    """Les droits sont reverifies a chaque action : ils ont pu etre retires entre-temps."""
+    await interaction.response.edit_message(
+        content="⛔ Tu n'es plus administrateur : action annulee.", view=None
+    )
 
 
 class BaseView(ui.View):
@@ -50,6 +57,13 @@ class BaseView(ui.View):
             )
             return False
         return True
+
+    def hand_over(self) -> None:
+        """Arrete cette vue quand une autre la remplace dans le message.
+
+        Sans cela, son on_timeout reecrirait le message par-dessus la nouvelle vue.
+        """
+        self.stop()
 
     async def on_timeout(self) -> None:
         for item in self.children:
@@ -70,14 +84,18 @@ class MemberSelectView(BaseView):
 
     @ui.select(cls=ui.UserSelect, placeholder="Choisis un membre...", min_values=1, max_values=1)
     async def pick_member(self, interaction: discord.Interaction, select: ui.UserSelect) -> None:
+        if not is_admin(interaction.client, interaction.user):
+            await deny(interaction)
+            return
         member = select.values[0]
-        if isinstance(member, discord.Member) and member.bot:
+        if member.bot:
             await interaction.response.send_message(
                 "Les bots n'ont pas de points d'experience.", ephemeral=True
             )
             return
 
         view = ExpView(self.store, requester_id=self.requester_id, member=member, can_edit=True)
+        self.hand_over()
         total = self.store.get(interaction.guild_id, member.id)
         await interaction.response.edit_message(
             content=f"Points d'experience de {member.mention} : **{total}**", view=view
@@ -100,10 +118,25 @@ class ActivitySelect(ui.Select):
         )
         self.store = store
         self.member = member
+        self._used = False
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        if not is_admin(interaction.client, interaction.user):
+            await deny(interaction)
+            return
+        # Un double clic rapide ne doit pas crediter deux fois.
+        if self._used:
+            await interaction.response.defer()
+            return
+        self._used = True
+        if self.view is not None:
+            self.view.stop()
+
         activity = self.values[0]
-        points = ACTIVITIES[activity]
+        points = ACTIVITIES.get(activity)
+        if points is None:
+            await interaction.response.edit_message(content="Activite inconnue.", view=None)
+            return
         total = await self.store.add(interaction.guild_id, self.member.id, points)
         await interaction.response.edit_message(
             content=(
@@ -141,7 +174,11 @@ class ExpView(BaseView):
 
     @ui.button(label="Ajouter des points", style=ButtonStyle.primary, emoji="➕")
     async def add_points(self, interaction: discord.Interaction, _button: ui.Button) -> None:
+        if not is_admin(interaction.client, interaction.user):
+            await deny(interaction)
+            return
         view = ActivityView(self.store, self.requester_id, self.member)
+        self.hand_over()
         await interaction.response.edit_message(
             content=f"Selectionne une activite pour {self.member.mention} :", view=view
         )
@@ -156,6 +193,10 @@ class ExpView(BaseView):
 
     @ui.button(label="Reinitialiser", style=ButtonStyle.danger, emoji="♻️")
     async def reset_points(self, interaction: discord.Interaction, _button: ui.Button) -> None:
+        if not is_admin(interaction.client, interaction.user):
+            await deny(interaction)
+            return
+        self.hand_over()
         await self.store.reset(interaction.guild_id, self.member.id)
         await interaction.response.edit_message(
             content=f"♻️ Points d'experience de {self.member.mention} remis a zero.", view=None

@@ -76,6 +76,9 @@ class Pomodoro(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self._sessions: dict[int, asyncio.Task] = {}
+        # Membres en train de choisir un preset : reserve leur place avant tout `await`
+        # pour qu'un double /pomodoro ne lance pas deux sessions en parallele.
+        self._pending: set[int] = set()
 
     async def cog_unload(self) -> None:
         for task in list(self._sessions.values()):
@@ -90,34 +93,60 @@ class Pomodoro(commands.Cog):
             )
             return
 
-        existing = self._sessions.get(interaction.user.id)
-        if existing is not None and not existing.done():
+        # En serveur, verifier que le bot peut ecrire ici avant de lancer 25+ minutes de session.
+        if interaction.guild is not None and isinstance(channel, discord.abc.GuildChannel):
+            perms = channel.permissions_for(interaction.guild.me)
+            if isinstance(channel, discord.Thread):
+                can_send = perms.send_messages_in_threads
+            else:
+                can_send = perms.send_messages
+            if not (perms.view_channel and can_send):
+                await interaction.response.send_message(
+                    "Je n'ai pas la permission d'ecrire dans ce salon.", ephemeral=True
+                )
+                return
+
+        user_id = interaction.user.id
+        existing = self._sessions.get(user_id)
+        if user_id in self._pending or (existing is not None and not existing.done()):
             await interaction.response.send_message(
                 "Tu as deja une session Pomodoro en cours. Attends la fin avant d'en lancer une autre.",
                 ephemeral=True,
             )
             return
 
-        view = PresetView(interaction.user.id)
-        await interaction.response.send_message(
-            "🍅 Choisis ton minuteur Pomodoro :", view=view, ephemeral=True
-        )
-
-        if await view.wait():  # True = timeout atteint
-            for item in view.children:
-                item.disabled = True
-            await interaction.edit_original_response(
-                content="❌ Temps de selection ecoule. Relance `/pomodoro`.", view=view
+        self._pending.add(user_id)
+        try:
+            view = PresetView(user_id)
+            await interaction.response.send_message(
+                "🍅 Choisis ton minuteur Pomodoro :", view=view, ephemeral=True
             )
-            return
 
-        work, rest = view.choice
-        task = asyncio.create_task(
-            self._run_session(channel, interaction.user, work, rest),
-            name=f"pomodoro-{interaction.user.id}",
-        )
-        self._sessions[interaction.user.id] = task
-        task.add_done_callback(lambda _: self._sessions.pop(interaction.user.id, None))
+            if await view.wait() or view.choice is None:  # True = timeout atteint
+                for item in view.children:
+                    item.disabled = True
+                try:
+                    await interaction.edit_original_response(
+                        content="❌ Temps de selection ecoule. Relance `/pomodoro`.", view=view
+                    )
+                except discord.HTTPException:
+                    pass
+                return
+
+            work, rest = view.choice
+            task = asyncio.create_task(
+                self._run_session(channel, interaction.user, work, rest),
+                name=f"pomodoro-{user_id}",
+            )
+            self._sessions[user_id] = task
+            task.add_done_callback(lambda done: self._forget(user_id, done))
+        finally:
+            self._pending.discard(user_id)
+
+    def _forget(self, user_id: int, task: asyncio.Task) -> None:
+        # Ne retirer que *cette* tache, pas une session plus recente du meme membre.
+        if self._sessions.get(user_id) is task:
+            del self._sessions[user_id]
 
     async def _run_session(
         self,
@@ -150,6 +179,8 @@ class Pomodoro(commands.Cog):
             log.warning("Permissions insuffisantes pour ecrire dans %s.", channel)
         except discord.HTTPException:
             log.exception("Erreur Discord pendant la session de %s", user)
+        except Exception:
+            log.exception("Erreur inattendue pendant la session de %s", user)
 
     async def _run_phase(
         self,
@@ -192,7 +223,10 @@ class Pomodoro(commands.Cog):
                     )
                 )
             except discord.NotFound:
-                return  # message supprime : on laisse la session se terminer en silence
+                # Message supprime : on arrete les mises a jour mais le minuteur continue,
+                # sinon la phase se terminerait instantanement.
+                await asyncio.sleep(max(deadline - time.monotonic(), 0))
+                return
             except discord.HTTPException:
                 log.warning("Mise a jour du minuteur ignoree.", exc_info=True)
 
