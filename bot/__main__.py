@@ -49,12 +49,6 @@ def main() -> int:
     except discord.LoginFailure:
         log.error("Token Discord refuse. Verifie DISCORD_TOKEN.")
         return 1
-    except discord.PrivilegedIntentsRequired:
-        log.error(
-            "Intents privilegies desactives. Active 'Server Members' et "
-            "'Message Content' dans le Developer Portal > Bot."
-        )
-        return 1
     except KeyboardInterrupt:
         log.info("Arret demande.")
     return 0

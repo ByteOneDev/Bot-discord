@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
+
+log = logging.getLogger(__name__)
 
 
 class ConfigError(RuntimeError):
@@ -14,18 +17,23 @@ class ConfigError(RuntimeError):
 
 
 def _parse_ids(raw: str) -> frozenset[int]:
-    """\"123, 456;789\" -> {123, 456, 789}."""
+    """\"123, 456;789\" -> {123, 456, 789}. Les entrees invalides sont signalees."""
     ids = set()
     for part in raw.replace(";", ",").split(","):
         part = part.strip()
-        if part.isdigit():
+        if not part:
+            continue
+        # isascii() : "²".isdigit() est vrai mais int("²") echoue.
+        if part.isascii() and part.isdigit():
             ids.add(int(part))
+        else:
+            log.warning("ADMIN_IDS : entree ignoree %r (ID numerique attendu).", part)
     return frozenset(ids)
 
 
 @dataclass(frozen=True)
 class Config:
-    token: str
+    token: str = field(repr=False)  # jamais dans les logs
     admin_ids: frozenset[int]
     data_dir: Path
     port: int | None
@@ -42,12 +50,15 @@ class Config:
             )
 
         raw_port = os.getenv("PORT", "").strip()
-        if raw_port and not raw_port.isdigit():
-            raise ConfigError(f"PORT invalide : {raw_port!r} (entier attendu).")
+        port: int | None = None
+        if raw_port:
+            if not (raw_port.isascii() and raw_port.isdigit()) or not 1 <= int(raw_port) <= 65535:
+                raise ConfigError(f"PORT invalide : {raw_port!r} (entier 1-65535 attendu).")
+            port = int(raw_port)
 
         return cls(
             token=token,
             admin_ids=_parse_ids(os.getenv("ADMIN_IDS", "")),
-            data_dir=Path(os.getenv("DATA_DIR", "data")),
-            port=int(raw_port) if raw_port else None,
+            data_dir=Path(os.getenv("DATA_DIR", "").strip() or "data"),
+            port=port,
         )

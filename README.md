@@ -11,7 +11,7 @@ Trois fonctionnalites : citations motivantes, minuteur Pomodoro, points d'experi
 
 | Commande | Description |
 | --- | --- |
-| `/citation` | Envoie une citation motivante tiree au hasard (45 citations, sans repetition immediate). |
+| `/citation` | Envoie une citation motivante tiree au hasard (44 citations, sans repetition immediate). |
 | `/pomodoro` | Lance une session Pomodoro `25-5` ou `50-10`, avec barre de progression mise a jour chaque minute, message de pause et message de fin. |
 | `/exp` | Gere les points d'experience des membres du serveur. |
 
@@ -58,7 +58,7 @@ Le dossier `DATA_DIR` (par defaut `data/`) est cree au premier ajout de points ;
 
 - Python 3.9 ou plus recent (Railway utilise 3.11 via `.python-version`)
 - un bot cree dans le [Discord Developer Portal](https://discord.com/developers/applications)
-- les intents **Message Content** et **Server Members** actives dans l'onglet Bot
+- aucun intent privilegie requis (le bot n'utilise que des commandes slash)
 
 ### Variables d'environnement
 
@@ -102,7 +102,7 @@ Bon a savoir :
   ajouter la variable `DATA_DIR=/data`.
 - En cas de crash, Railway relance automatiquement (`restartPolicyType: ON_FAILURE`).
 - Les logs sont dans **Deployments > View Logs**. Les erreurs courantes (token
-  invalide, intents desactives, variable manquante) affichent un message explicite.
+  invalide, variable manquante) affichent un message explicite.
 
 ---
 
@@ -112,7 +112,7 @@ Bon a savoir :
 
 | Command | Description |
 | --- | --- |
-| `/citation` | Sends a random motivational quote (45 quotes, no immediate repeat). |
+| `/citation` | Sends a random motivational quote (44 quotes, no immediate repeat). |
 | `/pomodoro` | Starts a `25-5` or `50-10` Pomodoro session, with a progress bar updated every minute, a break message and a completion message. |
 | `/exp` | Manages experience points for server members. |
 
@@ -150,7 +150,7 @@ persisted to `DATA_DIR/exp.json`, per guild and per member.
 
 - Python 3.9 or newer (Railway uses 3.11 through `.python-version`)
 - a bot created in the Discord Developer Portal
-- **Message Content** and **Server Members** intents enabled
+- no privileged intent required (slash commands only)
 
 ### Environment variables
 
@@ -185,5 +185,5 @@ Notes:
 - Railway's filesystem is **ephemeral**. To keep experience points across deploys,
   mount a volume at `/data` (**Settings > Volumes**) and set `DATA_DIR=/data`.
 - Railway restarts the service on crash (`restartPolicyType: ON_FAILURE`).
-- Logs live under **Deployments > View Logs**; missing variables, an invalid token
-  and disabled intents all produce an explicit message.
+- Logs live under **Deployments > View Logs**; missing variables and an invalid token
+  produce an explicit message.
